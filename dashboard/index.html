@@ -2793,7 +2793,7 @@
           ]
         },
         options: {
-          responsive: true, maintainAspectRatio: false, animation: { duration: 420 },
+          responsive: true, maintainAspectRatio: false, animation: false,
           interaction: { mode: "index", intersect: false },
           plugins: { legend: { display: false }, tooltip: { backgroundColor: "#11111b", borderColor: "rgba(205,214,244,.15)", borderWidth: 1, titleColor: "#cdd6f4", bodyColor: "#bac2de", padding: 12, displayColors: true } },
           scales: {
@@ -2804,15 +2804,50 @@
         }
       });
 
-      let chartUpdateScheduled = false;
-      const scheduleChartUpdate = () => {
-        if (chartUpdateScheduled) return;
-        chartUpdateScheduled = true;
-        requestAnimationFrame(() => {
-          chartUpdateScheduled = false;
-          if (!document.hidden) chart.update("none");
+      chart.options.responsive = false;
+      const chartWrap = document.querySelector(".chart-wrap");
+      let lastChartW = 0, lastChartH = 0, chartResizeFrame = 0;
+      const resizeChart = () => {
+        if (chartResizeFrame) return;
+        chartResizeFrame = requestAnimationFrame(() => {
+          chartResizeFrame = 0;
+          if (document.hidden) return;
+          const rect = chartWrap.getBoundingClientRect();
+          if (Math.abs(rect.width - lastChartW) < 0.5 && Math.abs(rect.height - lastChartH) < 0.5) return;
+          lastChartW = rect.width; lastChartH = rect.height;
+          chart.resize();
         });
       };
+      lastChartW = chartWrap.getBoundingClientRect().width;
+      lastChartH = chartWrap.getBoundingClientRect().height;
+      window.addEventListener("resize", resizeChart);
+      if (typeof ResizeObserver === "function") new ResizeObserver(resizeChart).observe(chartWrap);
+
+      const CHART_MIN_INTERVAL = 1000;
+      let chartUpdateScheduled = false;
+      let chartDirty = false;
+      let chartVisible = true;
+      let lastChartUpdate = 0;
+      const flushChartUpdate = () => {
+        chartUpdateScheduled = false;
+        if (document.hidden || !chartVisible) return;
+        chartDirty = false;
+        lastChartUpdate = performance.now();
+        chart.update("none");
+      };
+      const scheduleChartUpdate = () => {
+        chartDirty = true;
+        if (chartUpdateScheduled || document.hidden || !chartVisible) return;
+        chartUpdateScheduled = true;
+        const wait = Math.max(0, CHART_MIN_INTERVAL - (performance.now() - lastChartUpdate));
+        setTimeout(() => requestAnimationFrame(flushChartUpdate), wait);
+      };
+      if (typeof IntersectionObserver === "function") {
+        new IntersectionObserver((entries) => {
+          chartVisible = entries[0].isIntersecting;
+          if (chartVisible && chartDirty) scheduleChartUpdate();
+        }, { rootMargin: "120px" }).observe(chartWrap);
+      }
 
       function toast(title, message) {
         if (!els.alertSwitch.checked && title !== "Connection") return;
@@ -3137,7 +3172,7 @@
       startUptime();
       document.addEventListener("visibilitychange", () => {
         if (document.hidden) stopUptime();
-        else { updateUptime(); startUptime(); if (chart) chart.update("none"); }
+        else { updateUptime(); startUptime(); resizeChart(); if (chart && chartDirty) scheduleChartUpdate(); }
         applyAmbientState();
       });
 
