@@ -2823,6 +2823,8 @@
       window.addEventListener("resize", resizeChart);
       if (typeof ResizeObserver === "function") new ResizeObserver(resizeChart).observe(chartWrap);
 
+      const CHART_BLOCKERS = ["#waterAlarmModal.open", "#settingsModal.open", "#commandPalette.open", "#shareBackdrop.open", "#mobileOverlay.show"];
+      const isChartObscured = () => CHART_BLOCKERS.some((sel) => document.querySelector(sel));
       const CHART_MIN_INTERVAL = 1000;
       let chartUpdateScheduled = false;
       let chartDirty = false;
@@ -2830,14 +2832,14 @@
       let lastChartUpdate = 0;
       const flushChartUpdate = () => {
         chartUpdateScheduled = false;
-        if (document.hidden || !chartVisible) return;
+        if (document.hidden || !chartVisible || isChartObscured()) return;
         chartDirty = false;
         lastChartUpdate = performance.now();
         chart.update("none");
       };
       const scheduleChartUpdate = () => {
         chartDirty = true;
-        if (chartUpdateScheduled || document.hidden || !chartVisible) return;
+        if (chartUpdateScheduled || document.hidden || !chartVisible || isChartObscured()) return;
         chartUpdateScheduled = true;
         const wait = Math.max(0, CHART_MIN_INTERVAL - (performance.now() - lastChartUpdate));
         setTimeout(() => requestAnimationFrame(flushChartUpdate), wait);
@@ -2847,6 +2849,15 @@
           chartVisible = entries[0].isIntersecting;
           if (chartVisible && chartDirty) scheduleChartUpdate();
         }, { rootMargin: "120px" }).observe(chartWrap);
+      }
+      if (typeof MutationObserver === "function") {
+        const chartOverlayWatcher = new MutationObserver(() => {
+          if (!isChartObscured() && chartDirty) scheduleChartUpdate();
+        });
+        ["#waterAlarmModal", "#settingsModal", "#commandPalette", "#shareBackdrop", "#mobileOverlay"].forEach((sel) => {
+          const el = document.querySelector(sel);
+          if (el) chartOverlayWatcher.observe(el, { attributes: true, attributeFilter: ["class"] });
+        });
       }
 
       function toast(title, message) {
