@@ -106,8 +106,7 @@
       inset: 0 auto 0 0;
       width: var(--sidebar-w);
       padding: 25px 17px 18px;
-      background: rgba(17, 17, 27, .88);
-      backdrop-filter: blur(22px);
+      background: #11111b;
       border-right: 1px solid var(--line);
       display: flex;
       flex-direction: column;
@@ -286,8 +285,7 @@
       position: sticky;
       top: 0;
       z-index: 30;
-      background: linear-gradient(180deg, rgba(17, 17, 27, .94), rgba(17, 17, 27, .72));
-      backdrop-filter: blur(18px);
+      background: linear-gradient(180deg, #10101a, #11111c);
       border-bottom: 1px solid var(--line)
     }
 
@@ -454,8 +452,7 @@
       padding: 19px;
       border: 1px solid var(--line);
       border-radius: var(--radius);
-      background: linear-gradient(145deg, rgba(49, 50, 68, .52), rgba(24, 24, 37, .78));
-      backdrop-filter: blur(18px);
+      background: linear-gradient(145deg, #20202f, #151520);
       box-shadow: var(--shadow);
       overflow: hidden;
       transition: transform .3s, border-color .3s, box-shadow .3s
@@ -1139,8 +1136,7 @@
       position: fixed;
       inset: 0;
       z-index: 90;
-      background: rgba(0, 0, 0, .65);
-      backdrop-filter: blur(8px);
+      background: rgba(0, 0, 0, .72);
       display: none;
       place-items: center;
       padding: 20px
@@ -1685,8 +1681,7 @@
       position: fixed;
       inset: 0;
       z-index: 120;
-      background: rgba(0, 0, 0, .72);
-      backdrop-filter: blur(12px);
+      background: rgba(0, 0, 0, .78);
       display: none;
       place-items: start center;
       padding: 15vh 18px 20px
@@ -1827,8 +1822,7 @@
       display: none;
       place-items: center;
       padding: 18px;
-      background: rgba(5, 7, 15, .76);
-      backdrop-filter: blur(12px)
+      background: rgba(5, 7, 15, .82)
     }
 
     .share-backdrop.open {
@@ -2028,8 +2022,7 @@
       position: fixed;
       inset: 0;
       z-index: 180;
-      background: rgba(5, 8, 18, .78);
-      backdrop-filter: blur(10px);
+      background: rgba(5, 8, 18, .84);
       display: none;
       place-items: center;
       padding: 20px
@@ -2759,6 +2752,29 @@
         }).observe(els.logBox);
       }
 
+      const ambientEls = [...document.querySelectorAll(".orb,.orb-ring,.wave,.bubble")];
+      let ambientEnabled = true;
+      let ambientVisible = true;
+      const applyAmbientState = () => {
+        const play = ambientEnabled && ambientVisible && !document.hidden ? "running" : "paused";
+        ambientEls.forEach((el) => { el.style.animationPlayState = play; });
+      };
+      if (typeof IntersectionObserver === "function") {
+        const ambientTargets = [document.querySelector(".tank"), document.querySelector(".orb-wrap")].filter(Boolean);
+        let visibleTargets = ambientTargets.length;
+        ambientTargets.forEach((el) => { el.dataset.ambientVisible = "1"; });
+        const ambientObserver = new IntersectionObserver((entries) => {
+          entries.forEach((entry) => {
+            const was = entry.target.dataset.ambientVisible === "1";
+            if (entry.isIntersecting && !was) { entry.target.dataset.ambientVisible = "1"; visibleTargets++; }
+            else if (!entry.isIntersecting && was) { entry.target.dataset.ambientVisible = "0"; visibleTargets--; }
+          });
+          ambientVisible = visibleTargets > 0;
+          applyAmbientState();
+        }, { rootMargin: "120px" });
+        ambientTargets.forEach((el) => ambientObserver.observe(el));
+      }
+
       const css = getComputedStyle(document.documentElement);
       const chartCtx = $("#sensorChart").getContext("2d");
       const distanceGradient = chartCtx.createLinearGradient(0, 0, 0, 300);
@@ -3055,7 +3071,7 @@
         logMessage(`UI control changed: filtration mode ${event.target.checked ? "AUTO" : "MANUAL"}.`, "warn");
       });
       $("#alertSwitch").addEventListener("change", e => toast("Notifications", e.target.checked ? "Dashboard notifications enabled." : "Dashboard notifications muted."));
-      $("#motionSwitch").addEventListener("change", e => { document.body.classList.toggle("reduce-motion", !e.target.checked); document.querySelectorAll(".orb,.orb-ring,.wave,.bubble").forEach(el => el.style.animationPlayState = e.target.checked ? "running" : "paused"); });
+      $("#motionSwitch").addEventListener("change", e => { document.body.classList.toggle("reduce-motion", !e.target.checked); ambientEnabled = e.target.checked; applyAmbientState(); });
       $("#clearLogs").addEventListener("click", () => { els.logBox.replaceChildren(); eventCount = 0; els.logCount.textContent = "0 events captured"; logMessage("Console cleared by operator."); });
       $("#notifyBtn").addEventListener("click", () => { document.querySelector("#alerts").scrollIntoView({ behavior: "smooth" }); toast("Alert center", "Showing recent operational signals."); });
       $("#themeBtn").addEventListener("click", () => {
@@ -3066,11 +3082,15 @@
           root.style.setProperty("--bg", "#e9edf7"); root.style.setProperty("--panel", "rgba(255,255,255,.8)");
           root.style.setProperty("--text", "#25263a"); root.style.setProperty("--muted", "#666d86");
           document.body.style.color = "#25263a";
-          document.querySelectorAll(".card").forEach(card => { card.style.background = "rgba(255,255,255,.78)"; card.style.borderColor = "rgba(40,45,75,.12)"; });
+          document.querySelector(".sidebar").style.background = "#2c2c36";
+          document.querySelector(".topbar").style.background = "linear-gradient(180deg, #252630, #474852)";
+          document.querySelectorAll(".card").forEach(card => { card.style.background = "#fafbfe"; card.style.borderColor = "rgba(40,45,75,.12)"; });
           toast("Light appearance", "Switched to the alternate presentation mode.");
         } else {
           root.style.setProperty("--bg", "var(--catppuccin-crust)"); root.style.setProperty("--text", "var(--catppuccin-text)");
           root.style.setProperty("--muted", "var(--catppuccin-subtext0)"); document.body.style.color = "var(--text)";
+          document.querySelector(".sidebar").style.background = "";
+          document.querySelector(".topbar").style.background = "";
           document.querySelectorAll(".card").forEach(card => { card.style.background = ""; card.style.borderColor = ""; });
           toast("Dark appearance", "Restored the Catppuccin dark interface.");
         }
@@ -3118,6 +3138,7 @@
       document.addEventListener("visibilitychange", () => {
         if (document.hidden) stopUptime();
         else { updateUptime(); startUptime(); if (chart) chart.update("none"); }
+        applyAmbientState();
       });
 
       $("#year").textContent = new Date().getFullYear();
