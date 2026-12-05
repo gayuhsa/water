@@ -2723,8 +2723,41 @@
       const els = {
         sidebar: $("#sidebar"), overlay: $("#mobileOverlay"), connection: $("#connectionPill"),
         connectionText: $("#connectionText"), logBox: $("#logBox"), toastStack: $("#toastStack"),
-        alertList: $("#alertList"), tankWater: $("#tankWater")
+        alertList: $("#alertList"), tankWater: $("#tankWater"),
+        distanceMetric: $("#distanceMetric"), flowMetric: $("#flowMetric"), levelMetric: $("#levelMetric"),
+        tankPercent: $("#tankPercent"), tankDistance: $("#tankDistance"), tankStatus: $("#tankStatus"),
+        lastUpdated: $("#lastUpdated"), dataMode: $("#dataMode"), aiState: $("#aiState"),
+        signalQuality: $("#signalQuality"), distanceHealth: $("#distanceHealth"), distanceBar: $("#distanceBar"),
+        flowHealth: $("#flowHealth"), flowBar: $("#flowBar"), streamHealth: $("#streamHealth"),
+        streamBar: $("#streamBar"), mqttHealth: $("#mqttHealth"), mqttBar: $("#mqttBar"),
+        nodeState: $("#nodeState"), logCount: $("#logCount"), alertCount: $("#alertCount"),
+        uptimeMetric: $("#uptimeMetric"), alertSwitch: $("#alertSwitch"), cursor: null
       };
+      const pad2 = (value) => String(value).padStart(2, "0");
+      const formatTime = (date = new Date()) => `${pad2(date.getHours())}.${pad2(date.getMinutes())}.${pad2(date.getSeconds())}`;
+      const setLeadingText = (node, value) => {
+        const first = node.firstChild;
+        if (first && first.nodeType === 3) first.nodeValue = value;
+        else node.insertBefore(document.createTextNode(value), first);
+      };
+      els.cursor = els.logBox.querySelector(".cursor");
+      let logBoxVisible = true;
+      let logScrollScheduled = false;
+      const scrollLogs = () => {
+        logScrollScheduled = false;
+        if (logBoxVisible) els.logBox.scrollTop = els.logBox.scrollHeight;
+      };
+      const scheduleLogScroll = () => {
+        if (!logBoxVisible || logScrollScheduled) return;
+        logScrollScheduled = true;
+        requestAnimationFrame(scrollLogs);
+      };
+      if (typeof IntersectionObserver === "function") {
+        new IntersectionObserver((entries) => {
+          logBoxVisible = entries[0].isIntersecting;
+          if (logBoxVisible) scheduleLogScroll();
+        }).observe(els.logBox);
+      }
 
       const css = getComputedStyle(document.documentElement);
       const chartCtx = $("#sensorChart").getContext("2d");
@@ -2755,8 +2788,18 @@
         }
       });
 
+      let chartUpdateScheduled = false;
+      const scheduleChartUpdate = () => {
+        if (chartUpdateScheduled) return;
+        chartUpdateScheduled = true;
+        requestAnimationFrame(() => {
+          chartUpdateScheduled = false;
+          if (!document.hidden) chart.update("none");
+        });
+      };
+
       function toast(title, message) {
-        if (!$("#alertSwitch").checked && title !== "Connection") return;
+        if (!els.alertSwitch.checked && title !== "Connection") return;
         const item = document.createElement("div");
         item.className = "toast";
         const strong = document.createElement("b"); strong.textContent = title;
@@ -2768,22 +2811,23 @@
       function logMessage(message, type = "") {
         const line = document.createElement("div");
         line.className = `terminal-line ${type}`;
-        const time = document.createElement("span"); time.className = "time"; time.textContent = `[${new Date().toLocaleTimeString("id-ID")}] `;
+        const time = document.createElement("span"); time.className = "time"; time.textContent = `[${formatTime()}] `;
         line.append(time, document.createTextNode(message));
+        if (els.cursor) els.cursor.remove();
+        else { els.cursor = document.createElement("span"); els.cursor.className = "cursor"; }
+        line.append(els.cursor);
         els.logBox.append(line);
-        const cursor = els.logBox.querySelector(".cursor"); if (cursor) cursor.remove();
-        const newCursor = document.createElement("span"); newCursor.className = "cursor"; line.append(newCursor);
         while (els.logBox.children.length > 100) els.logBox.firstElementChild.remove();
-        els.logBox.scrollTop = els.logBox.scrollHeight;
-        eventCount++; $("#logCount").textContent = `${eventCount} events captured`;
+        scheduleLogScroll();
+        eventCount++; els.logCount.textContent = `${eventCount} events captured`;
       }
 
       function setConnection(connected, label) {
         els.connection.classList.toggle("connected", connected);
         els.connectionText.textContent = label || (connected ? "CONNECTED" : "DISCONNECTED");
-        $("#mqttHealth").textContent = connected ? "ONLINE" : "OFFLINE";
-        $("#mqttBar").style.width = connected ? "100%" : "8%";
-        $("#nodeState").textContent = connected ? "Receiving MQTT telemetry" : "Waiting for telemetry";
+        els.mqttHealth.textContent = connected ? "ONLINE" : "OFFLINE";
+        els.mqttBar.style.width = connected ? "100%" : "8%";
+        els.nodeState.textContent = connected ? "Receiving MQTT telemetry" : "Waiting for telemetry";
       }
 
       function addAlert(title, description, symbol = "!") {
@@ -2793,7 +2837,7 @@
         const small = document.createElement("small"); small.textContent = description;
         body.append(strong, small); item.append(icon, body); els.alertList.prepend(item);
         while (els.alertList.children.length > 5) els.alertList.lastElementChild.remove();
-        $("#alertCount").textContent = String(els.alertList.children.length).padStart(2, "0");
+        els.alertCount.textContent = String(els.alertList.children.length).padStart(2, "0");
       }
 
       // Expected firmware payload example:
@@ -2895,29 +2939,29 @@
         waterCheckFlowAnomaly(flow, source);
         latestDistance = distance; latestFlow = flow; lastPacketAt = Date.now(); window.__waterLastPacketAt = lastPacketAt;
         const timestamp = Number(data.timestamp);
-        const timeLabel = Number.isFinite(timestamp) && timestamp > 0
-          ? new Date(timestamp < 1e12 ? timestamp * 1000 : timestamp).toLocaleTimeString("id-ID")
-          : new Date().toLocaleTimeString("id-ID");
+        const timeLabel = formatTime(Number.isFinite(timestamp) && timestamp > 0
+          ? new Date(timestamp < 1e12 ? timestamp * 1000 : timestamp)
+          : new Date());
 
         // Configure these values to match the actual tank geometry and calibration.
         const TANK_EMPTY_DISTANCE_CM = 100;
         const TANK_FULL_DISTANCE_CM = 10;
         const level = Math.max(0, Math.min(100, ((TANK_EMPTY_DISTANCE_CM - distance) / (TANK_EMPTY_DISTANCE_CM - TANK_FULL_DISTANCE_CM)) * 100));
 
-        $("#distanceMetric").innerHTML = `${distance.toFixed(1)}<small> cm</small>`;
-        $("#flowMetric").textContent = Number.isInteger(flow) ? flow : flow.toFixed(2);
-        $("#levelMetric").innerHTML = `${level.toFixed(0)}<small> %</small>`;
-        $("#tankPercent").textContent = `${level.toFixed(0)}%`;
-        $("#tankDistance").textContent = `${distance.toFixed(1)} cm`;
+        setLeadingText(els.distanceMetric, distance.toFixed(1));
+        els.flowMetric.textContent = Number.isInteger(flow) ? flow : flow.toFixed(2);
+        setLeadingText(els.levelMetric, level.toFixed(0));
+        els.tankPercent.textContent = `${level.toFixed(0)}%`;
+        els.tankDistance.textContent = `${distance.toFixed(1)} cm`;
         els.tankWater.style.height = `${level}%`;
-        $("#tankStatus").textContent = level < 20 ? "LOW LEVEL" : level > 85 ? "TANK NEAR FULL" : "LEVEL NORMAL";
-        $("#lastUpdated").textContent = `Updated ${timeLabel}`;
-        $("#dataMode").textContent = `${source} · packet received`;
-        $("#aiState").textContent = "ANALYZING";
-        $("#signalQuality").textContent = "LIVE INPUT";
-        $("#distanceHealth").textContent = "ONLINE"; $("#distanceBar").style.width = "100%";
-        $("#flowHealth").textContent = "ONLINE"; $("#flowBar").style.width = "100%";
-        $("#streamHealth").textContent = "ACTIVE"; $("#streamBar").style.width = "100%";
+        els.tankStatus.textContent = level < 20 ? "LOW LEVEL" : level > 85 ? "TANK NEAR FULL" : "LEVEL NORMAL";
+        els.lastUpdated.textContent = `Updated ${timeLabel}`;
+        els.dataMode.textContent = `${source} · packet received`;
+        els.aiState.textContent = "ANALYZING";
+        els.signalQuality.textContent = "LIVE INPUT";
+        els.distanceHealth.textContent = "ONLINE"; els.distanceBar.style.width = "100%";
+        els.flowHealth.textContent = "ONLINE"; els.flowBar.style.width = "100%";
+        els.streamHealth.textContent = "ACTIVE"; els.streamBar.style.width = "100%";
 
         chart.data.labels.push(timeLabel);
         chart.data.datasets[0].data.push(distance);
@@ -2925,7 +2969,7 @@
         if (chart.data.labels.length > MAX_POINTS) {
           chart.data.labels.shift(); chart.data.datasets.forEach(ds => ds.data.shift());
         }
-        chart.update("none");
+        scheduleChartUpdate();
         logMessage(`${source} payload → flow=${flow}`);
         if (level < 20) addAlert("Low water level detected", `Estimated tank level is ${level.toFixed(0)}%. Check the water supply.`, "!");
         else if (level > 95) addAlert("Tank nearly full", "Estimated tank level is above 95%.", "↑");
@@ -3012,7 +3056,7 @@
       });
       $("#alertSwitch").addEventListener("change", e => toast("Notifications", e.target.checked ? "Dashboard notifications enabled." : "Dashboard notifications muted."));
       $("#motionSwitch").addEventListener("change", e => { document.body.classList.toggle("reduce-motion", !e.target.checked); document.querySelectorAll(".orb,.orb-ring,.wave,.bubble").forEach(el => el.style.animationPlayState = e.target.checked ? "running" : "paused"); });
-      $("#clearLogs").addEventListener("click", () => { els.logBox.replaceChildren(); eventCount = 0; $("#logCount").textContent = "0 events captured"; logMessage("Console cleared by operator."); });
+      $("#clearLogs").addEventListener("click", () => { els.logBox.replaceChildren(); eventCount = 0; els.logCount.textContent = "0 events captured"; logMessage("Console cleared by operator."); });
       $("#notifyBtn").addEventListener("click", () => { document.querySelector("#alerts").scrollIntoView({ behavior: "smooth" }); toast("Alert center", "Showing recent operational signals."); });
       $("#themeBtn").addEventListener("click", () => {
         const root = document.documentElement;
@@ -3060,13 +3104,21 @@
       });
 
       // Local uptime display; does not represent ESP32 uptime.
-      setInterval(() => {
+      let uptimeTimer = null;
+      const updateUptime = () => {
         const seconds = Math.floor((Date.now() - startedAt) / 1000);
-        $("#uptimeMetric").textContent = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+        els.uptimeMetric.textContent = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
         if (lastPacketAt && Date.now() - lastPacketAt > 12000 && !simulationActive) {
-          $("#streamHealth").textContent = "STALE"; $("#streamBar").style.width = "25%";
+          els.streamHealth.textContent = "STALE"; els.streamBar.style.width = "25%";
         }
-      }, 1000);
+      };
+      const startUptime = () => { if (!uptimeTimer) uptimeTimer = setInterval(updateUptime, 1000); };
+      const stopUptime = () => { clearInterval(uptimeTimer); uptimeTimer = null; };
+      startUptime();
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) stopUptime();
+        else { updateUptime(); startUptime(); if (chart) chart.update("none"); }
+      });
 
       $("#year").textContent = new Date().getFullYear();
       logMessage(`Dashboard ready. Broker=${mqttHost}:${mqttPort}, topic=${mqttTopic}`);
@@ -3079,10 +3131,29 @@
     (() => {
       const $ = (s) => document.querySelector(s);
       const $$ = (s) => [...document.querySelectorAll(s)];
+      const sensorCanvas = $("#sensorChart");
+      const ui = {
+        bufferCount: $("#bufferCount"), sessionPackets: $("#sessionPackets"),
+        sessionSource: $("#sessionSource"), sessionAge: $("#sessionAge"),
+        dataMode: $("#dataMode"), avgDistance: $("#avgDistance"),
+        minDistance: $("#minDistance"), maxDistance: $("#maxDistance"),
+        avgFlow: $("#avgFlow"), qualityTitle: $("#qualityTitle"),
+        qualityDescription: $("#qualityDescription")
+      };
+      const setLeadingText = (node, value) => {
+        const first = node.firstChild;
+        if (first && first.nodeType === 3) first.nodeValue = value;
+        else node.insertBefore(document.createTextNode(value), first);
+      };
       const num = (v) => Number.isFinite(Number(v)) ? Number(v) : 0;
-      const fmt = (v, digits = 1) => Number(v).toLocaleString("id-ID", { maximumFractionDigits: digits });
+      const formatters = new Map();
+      const fmt = (v, digits = 1) => {
+        let formatter = formatters.get(digits);
+        if (!formatter) { formatter = new Intl.NumberFormat("id-ID", { maximumFractionDigits: digits }); formatters.set(digits, formatter); }
+        return formatter.format(Number(v));
+      };
       const readChart = () => {
-        const c = window.Chart && Chart.getChart ? Chart.getChart($("#sensorChart")) : null;
+        const c = window.Chart && Chart.getChart ? Chart.getChart(sensorCanvas) : null;
         return c ? { labels: c.data.labels, distance: c.data.datasets[0].data, flow: c.data.datasets[1].data } : { labels: [], distance: [], flow: [] };
       };
       const toastExtra = (title, msg) => {
@@ -3097,22 +3168,28 @@
         const a = document.createElement("a"); a.href = url; a.download = name; a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
       };
+      let analyticsKey = "";
       function updateAnalytics() {
-        const d = readChart(), vals = d.distance.map(Number).filter(Number.isFinite), flows = d.flow.map(Number).filter(Number.isFinite);
-        $("#bufferCount").innerHTML = `${d.labels.length}<small> packets</small>`;
-        $("#sessionPackets").textContent = d.labels.length;
-        $("#sessionSource").textContent = $("#dataMode").textContent.includes("DEMO") ? "DEMO" : ($("#dataMode").textContent.includes("MQTT") ? "MQTT" : "—");
-        $("#sessionAge").textContent = window.__waterLastPacketAt ? `${Math.max(0, Math.round((Date.now() - window.__waterLastPacketAt) / 1000))}s ago` : "—";
+        const d = readChart();
+        const source = ui.dataMode.textContent;
+        ui.sessionSource.textContent = source.includes("DEMO") ? "DEMO" : (source.includes("MQTT") ? "MQTT" : "—");
+        ui.sessionAge.textContent = window.__waterLastPacketAt ? `${Math.max(0, Math.round((Date.now() - window.__waterLastPacketAt) / 1000))}s ago` : "—";
+        const key = `${d.labels.length}|${window.__waterLastPacketAt || 0}`;
+        if (key === analyticsKey) return;
+        analyticsKey = key;
+        const vals = d.distance.map(Number).filter(Number.isFinite), flows = d.flow.map(Number).filter(Number.isFinite);
+        setLeadingText(ui.bufferCount, String(d.labels.length));
+        ui.sessionPackets.textContent = d.labels.length;
         if (vals.length) {
           const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-          $("#avgDistance").innerHTML = `${fmt(avg)}<small> cm</small>`;
-          $("#minDistance").textContent = fmt(Math.min(...vals)); $("#maxDistance").textContent = fmt(Math.max(...vals));
-          $("#avgFlow").textContent = fmt(flows.reduce((a, b) => a + b, 0) / Math.max(1, flows.length), 2);
-          $("#qualityTitle").textContent = vals.length >= 10 ? "Stream data terkumpul" : "Stream mulai terbentuk";
-          $("#qualityDescription").textContent = vals.length >= 10 ? "Terdapat cukup titik pada buffer sesi untuk melihat kecenderungan awal." : "Teruskan pengiriman data untuk memperoleh ringkasan yang lebih representatif.";
+          setLeadingText(ui.avgDistance, fmt(avg));
+          ui.minDistance.textContent = fmt(Math.min(...vals)); ui.maxDistance.textContent = fmt(Math.max(...vals));
+          ui.avgFlow.textContent = fmt(flows.reduce((a, b) => a + b, 0) / Math.max(1, flows.length), 2);
+          ui.qualityTitle.textContent = vals.length >= 10 ? "Stream data terkumpul" : "Stream mulai terbentuk";
+          ui.qualityDescription.textContent = vals.length >= 10 ? "Terdapat cukup titik pada buffer sesi untuk melihat kecenderungan awal." : "Teruskan pengiriman data untuk memperoleh ringkasan yang lebih representatif.";
         } else {
-          $("#avgDistance").innerHTML = `--<small> cm</small>`; $("#minDistance").textContent = "--"; $("#maxDistance").textContent = "--"; $("#avgFlow").textContent = "--";
-          $("#qualityTitle").textContent = "Menunggu data pertama"; $("#qualityDescription").textContent = "Aktifkan simulasi atau hubungkan node ESP32.";
+          setLeadingText(ui.avgDistance, "--"); ui.minDistance.textContent = "--"; ui.maxDistance.textContent = "--"; ui.avgFlow.textContent = "--";
+          ui.qualityTitle.textContent = "Menunggu data pertama"; ui.qualityDescription.textContent = "Aktifkan simulasi atau hubungkan node ESP32.";
         }
       }
       function updateInsight(level) {
@@ -3194,7 +3271,14 @@
       palette.addEventListener("click", e => { if (e.target === palette) palette.classList.remove("open"); });
       renderCommands();
       // Refresh session analytics periodically without changing the original telemetry pipeline.
-      setInterval(updateAnalytics, 4000);
+      let analyticsTimer = null;
+      const startAnalytics = () => { if (!analyticsTimer) analyticsTimer = setInterval(updateAnalytics, 4000); };
+      const stopAnalytics = () => { clearInterval(analyticsTimer); analyticsTimer = null; };
+      startAnalytics();
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) stopAnalytics();
+        else { updateAnalytics(); startAnalytics(); }
+      });
       window.addEventListener("beforeprint", () => { $$(".extra-section").forEach(s => s.style.breakInside = "avoid"); });
     })();
 
